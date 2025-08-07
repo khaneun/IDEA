@@ -16,35 +16,53 @@ api_key = ""
 api_secret = ""
 api = XCoinAPI(api_key, api_secret)
 
-unit_size = 5000
-xCoins = ['BTC', 'ETH', 'BCH', 'ETC']
+total_krw_balance = 20000
 payment_currency = "KRW"
 plan = "09:00"
 
 def main():
+    # 보유한 코인 목록 조회 (KRW 제외)
+    owned_coins = get_balance(api_key, api_secret)
 
-    # 구매할 Coin Portfolio
-    for xCoin in xCoins:
+    max_valued_coin = ''
+    max_value = 0
 
-        # Coin 별 시장가 구매(unit size 고정) Unit 계산
-        get_ticker(xCoin, payment_currency)
-        orderbook_list = json.loads(get_orderbook(xCoin, payment_currency))
-        current_price = orderbook_list["data"]['bids'][0]['price']
-        unit = unit_size/int(current_price)
-        unit = f"{unit:.8f}"
-        logger.info("[{}] {} ==> {} unit(s)".format(xCoin, current_price, unit))
+    if owned_coins:
+        for coin_name, coin_qty in owned_coins.items():
+            # 코인 현재가 조회
+            orderbook_list = json.loads(get_orderbook(coin_name, payment_currency))
+            current_price = int(orderbook_list["data"]['bids'][0]['price'])
 
-        # API Message 조립
-        rgParams = {
-            'endpoint': '/trade/market_buy',
-            "payment_currency": "KRW",
-            "order_currency": xCoin,
-            "units": unit
-        }
+            # 평가금액 계산
+            value = coin_qty * current_price
 
-        # 매수
-        result = api.xcoinApiCall(rgParams['endpoint'], rgParams)
-        logger.info(result)
+            if value > max_value:
+                max_value = value
+                max_valued_coin = coin_name
+
+    # 보유한 코인이 없으면 BTC 매수
+    if not max_valued_coin:
+        max_valued_coin = 'BTC'
+
+    # 가장 평가금액이 높은 코인을 5000원어치 매수
+    orderbook_list = json.loads(get_orderbook(max_valued_coin, payment_currency))
+    current_price = int(orderbook_list["data"]['bids'][0]['price'])
+    unit = total_krw_balance / current_price
+    unit = f"{unit:.4f}" # Bithumb 최소 주문 수량 정책 반영
+
+    logger.info(f"Buying {max_valued_coin}: {unit} units at {current_price} KRW")
+
+    # API 메시지 조립
+    rgParams = {
+        'endpoint': '/trade/market_buy',
+        "payment_currency": "KRW",
+        "order_currency": max_valued_coin,
+        "units": unit
+    }
+
+    # 매수
+    result = api.xcoinApiCall(rgParams['endpoint'], rgParams)
+    logger.info(result)
 
 def status_message():
     # 상태 확인 메시지 log
